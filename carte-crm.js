@@ -217,6 +217,108 @@ async function mmSync () {
     showNotif('Couche MyMaps indisponible : exécutez supabase/mymaps-couche.sql dans Supabase.', true)
   }
 }
+// ─── Couche Titres CF : titres de la base CASA GLOBAL raccrochés aux contours CADGIS (vue Interne, admins et associés) ───
+let CF = null
+let cfLayer = null
+let cfLegend = null
+let cfOn = false
+const CF_CAT = {
+  nu: { lib: 'Terrain nu probable', c: '#f2b134' },
+  autre: { lib: 'Autre bien', c: '#4f8fd6' },
+  copro: { lib: 'Copropriété', c: '#9b8bb4' },
+  ann: { lib: 'Titre annulé', c: '#d0453a' }
+}
+const cfCat = d => d.ann ? 'ann' : (d.copro ? 'copro' : (d.lots > 0 ? 'copro' : (d.cons === '11' ? 'nu' : 'autre')))
+const cfTf = cle => (cle.charAt(0) === 'R' ? 'Réq. ' : '') + cle.slice(1)
+
+async function cfFetch () {
+  const r = await fetch(SUPA_URL + '/rest/v1/rpc/cf_titres_couche', { method: 'POST', headers: H(), body: '{}' })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
+function cfLabel () {
+  const el = document.getElementById('ch-cf-n')
+  if (el) el.textContent = CF ? ' (' + CF.length.toLocaleString('fr-FR') + ')' : ''
+}
+function cfPopup (d) {
+  const k = CF_CAT[cfCat(d)]
+  const ec = d.st > 0 && d.sp > 0 ? Math.round(100 * (d.st - d.sp) / d.sp) : null
+  const rows = [
+    ['Surface du titre', d.st > 0 ? mmNum(d.st) + ' m²' : ''],
+    ['Surface plan CADGIS', d.sp ? mmNum(d.sp) + ' m²' : ''],
+    ['Écart titre et plan', ec === null ? '' : (ec > 0 ? '+' : '') + ec + ' %'],
+    ['Code consistance', d.cons],
+    ['Lots en copropriété', d.lots > 0 ? mmNum(d.lots) : ''],
+    ['Dernier dépôt', d.depot],
+    ['Zone CADGIS', d.zone]
+  ].filter(r => r[1])
+  return '<div class="mm-pop"><div class="mm-k"><span class="cf-dot" style="background:' + k.c + '"></span> Base CF CASA GLOBAL · ' + k.lib + '</div>' +
+    '<b class="mm-n">TF ' + esc(cfTf(d.cle)) + '</b>' +
+    (d.adr ? '<p dir="rtl">' + esc(d.adr) + '</p>' : '') +
+    rows.map(r => '<div class="mm-r"><span>' + r[0] + '</span><b>' + esc(String(r[1])) + '</b></div>').join('') +
+    '<div class="mm-a"><a class="mm-b2" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + d.lat + ',' + d.lng + '">Google Maps</a></div></div>'
+}
+function cfLegendAdd () {
+  if (cfLegend) return
+  cfLegend = L.control({ position: 'bottomleft' })
+  cfLegend.onAdd = () => {
+    const div = L.DomUtil.create('div', 'cf-leg')
+    const n = {}
+    CF.forEach(d => { const c = cfCat(d)
+      n[c] = (n[c] ? n[c] : 0) + 1 })
+    div.innerHTML = '<b>Titres CF</b>' + Object.keys(CF_CAT).map(c => '<div><span class="cf-dot" style="background:' + CF_CAT[c].c + '"></span> ' + CF_CAT[c].lib + ' (' + (n[c] ? n[c] : 0).toLocaleString('fr-FR') + ')</div>').join('')
+    return div
+  }
+  cfLegend.addTo(api.map)
+}
+function cfDraw () {
+  if (!api) return
+  if (!CF) return
+  if (!api.map.getPane('cftitres')) api.map.createPane('cftitres').style.zIndex = 385
+  if (cfLayer) api.map.removeLayer(cfLayer)
+  const rd = L.canvas({ pane: 'cftitres', padding: 0.3 })
+  cfLayer = L.layerGroup()
+  CF.forEach(d => {
+    if (!d.geom) return
+    const cat = cfCat(d)
+    const c = CF_CAT[cat].c
+    const poly = L.polygon(d.geom, { renderer: rd, color: c, weight: cat === 'nu' ? 2 : 1, dashArray: cat === 'ann' ? '4 4' : null, fillColor: c, fillOpacity: cat === 'nu' ? 0.35 : 0.15 })
+    poly.bindPopup(() => cfPopup(d), { maxWidth: 300, minWidth: 230 })
+    cfLayer.addLayer(poly)
+  })
+  cfLayer.addTo(api.map)
+  cfLegendAdd()
+}
+function cfHide () {
+  if (cfLayer) { api.map.removeLayer(cfLayer)
+    cfLayer = null }
+  if (cfLegend) { cfLegend.remove()
+    cfLegend = null }
+}
+async function cfSync () {
+  if (!api) return
+  const want = cfOn && mode === 'interne' && mmAllowed()
+  if (!want) { cfHide()
+    return }
+  try {
+    if (!CF) CF = await cfFetch()
+    cfLabel()
+    cfDraw()
+  } catch (e) {
+    cfOn = false
+    const ck = document.getElementById('ch-cf')
+    if (ck) ck.checked = false
+    showNotif('Couche Titres CF indisponible : la fonction cf_titres_couche est absente de Supabase.', true)
+  }
+}
+function cfStyle () {
+  const st = document.createElement('style')
+  st.textContent = '.cf-dot{display:inline-block}.cf-dot{width:9px}.cf-dot{height:9px}.cf-dot{border-radius:50%}.cf-dot{vertical-align:middle}' +
+    '.cf-leg{background:#fff}.cf-leg{padding:8px 10px}.cf-leg{border-radius:10px}.cf-leg{font:12px \'Inter Tight\',\'Inter\',system-ui,sans-serif}.cf-leg{color:#0a1410}.cf-leg{line-height:1.6}.cf-leg{box-shadow:0 1px 4px rgba(0,0,0,.2)}'
+  document.head.appendChild(st)
+}
+cfStyle()
+
 // Quartier du terrain du CRM le plus proche, proposé par défaut
 function mmQuartier (d) {
   let best = null
@@ -311,7 +413,7 @@ function header () {
   const isAdmin = typeof myRole !== 'undefined' && myRole === 'admin'
   host.innerHTML = '<div class="ch-seg">' +
     [['interne', 'Interne'], ['qualifie', 'Qualifié'], ['decouverte', 'Découverte']].map(([k, l]) => '<button data-m="' + k + '" class="' + (mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
-    (mode === 'interne' ? '<label class="ch-ck"><input type="checkbox" id="ch-sold"' + (withSold ? ' checked' : '') + '> <span class="ch-lg">Inclure les </span>vendus</label>' + (mmAllowed() ? '<label class="ch-ck"><input type="checkbox" id="ch-mm"' + (mmOn ? ' checked' : '') + '> <span class="ch-lg">Couche </span>MyMaps<span id="ch-mm-n">' + (MM ? ' (' + MM.length.toLocaleString('fr-FR') + ')' : '') + '</span></label>' : '') : '<span class="ch-hint"><span class="ch-lg">Aperçu de ce que voit le prospect</span><span class="ch-sm">Vue prospect</span></span>') +
+    (mode === 'interne' ? '<label class="ch-ck"><input type="checkbox" id="ch-sold"' + (withSold ? ' checked' : '') + '> <span class="ch-lg">Inclure les </span>vendus</label>' + (mmAllowed() ? '<label class="ch-ck"><input type="checkbox" id="ch-mm"' + (mmOn ? ' checked' : '') + '> <span class="ch-lg">Couche </span>MyMaps<span id="ch-mm-n">' + (MM ? ' (' + MM.length.toLocaleString('fr-FR') + ')' : '') + '</span></label>' + '<label class="ch-ck"><input type="checkbox" id="ch-cf"' + (cfOn ? ' checked' : '') + '> <span class="ch-lg">Titres </span>CF<span id="ch-cf-n">' + (CF ? ' (' + CF.length.toLocaleString('fr-FR') + ')' : '') + '</span></label>' : '') : '<span class="ch-hint"><span class="ch-lg">Aperçu de ce que voit le prospect</span><span class="ch-sm">Vue prospect</span></span>') +
     '<span class="ch-sp"></span>' +
     '<button class="ch-btn" id="ch-links"><span class="ch-lg">Liens envoyés</span><span class="ch-sm">Liens</span><span id="ch-badge"></span></button>' +
     (isAdmin ? '<button class="ch-btn" id="ch-import">Importer les contours</button><input type="file" id="ch-file" accept=".json,.gz" hidden>' : '')
@@ -320,11 +422,17 @@ function header () {
     header()
     api.setData(mode, dataFor(mode))
     mmSync()
+    cfSync()
   }))
   const mmck = document.getElementById('ch-mm')
   if (mmck) mmck.addEventListener('change', () => {
     mmOn = mmck.checked
     mmSync()
+  })
+  const cfck = document.getElementById('ch-cf')
+  if (cfck) cfck.addEventListener('change', () => {
+    cfOn = cfck.checked
+    cfSync()
   })
   const sold = document.getElementById('ch-sold')
   if (sold) sold.addEventListener('change', () => {
@@ -866,6 +974,7 @@ async function carteOuvrir (id) {
     header()
     api.setData(mode, dataFor(mode))
     mmSync()
+    cfSync()
   }
   if (!dataFor('interne').some(x => x.key === key)) return false
   // après le redimensionnement de la carte lancé par carteInit

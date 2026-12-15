@@ -388,7 +388,8 @@ function createLink (selected, presetId) {
     '<label>Promoteur (obligatoire)</label><input id="lk-q" placeholder="Rechercher un promoteur ou un contact" autocomplete="off">' +
     '<div id="lk-list" class="lk-list"></div><div id="lk-ch" class="lk-ch"></div>' +
     '<label>Version</label><select id="lk-v"><option value="decouverte"' + (defV === 'decouverte' ? ' selected' : '') + '>Découverte (formes et prix approximatifs)</option><option value="qualifie"' + (defV === 'qualifie' ? ' selected' : '') + '>Acheteur qualifié (contours exacts, sans TF)</option></select>' +
-    '<label>Terrains</label><select id="lk-t"><option value="sel">Une sélection de terrains</option><option value="all">Tous les terrains disponibles</option></select>' +
+    '<label>Terrains</label><select id="lk-t"><option value="sel">Une sélection de terrains</option><option value="all">Tous les terrains disponibles</option><option value="crm">Tous les terrains du CRM (hors vendus)</option></select>' +
+    '<p id="lk-crm" class="lk-m lk-warn" style="display:none"></p>' +
     '<div id="lk-tp" class="lk-tp">' +
       '<div class="lk-tp-h"><span id="lk-tn"></span><button type="button" class="gfc-link" id="lk-tclr">Tout retirer</button></div>' +
       '<div id="lk-tsel" class="lk-tsel"></div>' +
@@ -441,7 +442,14 @@ function createLink (selected, presetId) {
       drawPick()
       drawRes()
     })
-    tSel.addEventListener('change', () => { tp.style.display = tSel.value === 'sel' ? '' : 'none' })
+    const crmInfo = box.querySelector('#lk-crm')
+    const nCrm = cands.length
+    const nCrmNd = cands.filter(t => t.statut !== 'Disponible').length
+    crmInfo.textContent = nCrm + ' terrains localisables et non vendus seront visibles par le promoteur, dont ' + nCrmNd + ' qui ne sont pas au statut Disponible (À qualifier, Contact établi…). Les terrains ajoutés ou vendus plus tard suivent automatiquement.'
+    tSel.addEventListener('change', () => {
+      tp.style.display = tSel.value === 'sel' ? '' : 'none'
+      crmInfo.style.display = tSel.value === 'crm' ? '' : 'none'
+    })
     drawPick()
     drawRes()
     const q = box.querySelector('#lk-q')
@@ -485,6 +493,7 @@ function createLink (selected, presetId) {
       const body = {
         version: box.querySelector('#lk-v').value,
         terrain_ids: ids,
+        perimetre: tSel.value === 'crm' ? 'crm' : 'disponible',
         prospect: chosen.nom,
         acheteur_id: chosen.id,
         note: box.querySelector('#lk-n').value.trim() ? box.querySelector('#lk-n').value.trim() : null,
@@ -505,7 +514,7 @@ function createLink (selected, presetId) {
           if (typeof prLoadExtras === 'function') await prLoadExtras()
         } catch (e) { /* fiche promoteur mise à jour au prochain chargement */ }
       }
-      if (typeof logActivity === 'function') logActivity('Lien carte envoyé', 'acheteur', chosen.id, chosen.nom, (ids ? ids.length + ' terrain(s)' : 'tous les terrains') + ', version ' + body.version)
+      if (typeof logActivity === 'function') logActivity('Lien carte envoyé', 'acheteur', chosen.id, chosen.nom, (ids ? ids.length + ' terrain(s)' : tSel.value === 'crm' ? 'tous les terrains du CRM hors vendus' : 'tous les terrains disponibles') + ', version ' + body.version)
       showLink(row, box, chosen)
     })
   })
@@ -563,7 +572,7 @@ async function linksPanel () {
 }
 function lkRowLien (l) {
   const et = lkEtat(l)
-  const nb = l.terrain_ids ? l.terrain_ids.length + ' terrain' + (l.terrain_ids.length > 1 ? 's' : '') : 'Tous les terrains disponibles'
+  const nb = l.terrain_ids ? l.terrain_ids.length + ' terrain' + (l.terrain_ids.length > 1 ? 's' : '') : l.perimetre === 'crm' ? 'Tous les terrains du CRM' : 'Tous les terrains disponibles'
   const chip = et === 'actif' ? 'Actif, ' + lkReste(l) : et === 'expire' ? 'Expiré le ' + lkDate(l.expire_le) : 'Annulé'
   const vues = l.vues ? l.vues + ' ouverture' + (l.vues > 1 ? 's' : '') + ', la dernière le ' + lkDate(l.derniere_vue, true) : 'Jamais ouvert'
   const nret = LK.rets.filter(x => x.lien_id === l.id).length

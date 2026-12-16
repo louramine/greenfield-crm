@@ -8,6 +8,8 @@ let loading = false
 let CONTOURS = null
 let mode = 'interne'
 let withSold = false
+// Couche des actifs Greenfield (terrains du CRM) en vue Interne : décochée, la carte ne montre que les couches MyMaps et Titres CF
+let gfOn = true
 
 const num = v => {
   if (v === null) return null
@@ -139,7 +141,7 @@ function buildTerrains () {
 
 function dataFor (m) {
   const all = buildTerrains()
-  if (m === 'interne') return all.filter(t => withSold ? true : t.statut !== 'Vendu')
+  if (m === 'interne') return gfOn ? all.filter(t => withSold ? true : t.statut !== 'Vendu') : []
   // Versions prospect : uniquement les terrains au statut Disponible
   const base = all.filter(t => t.statut === 'Disponible')
   if (m === 'qualifie') return base.map(t => ({ key: t.key, id: t.id, q: t.q, zf: t.zf, z: t.z, s: t.s, pm: t.pm, pf: t.pf, g: t.g, lat: t.lat, lng: t.lng, pt: t.pt }))
@@ -413,7 +415,7 @@ function header () {
   const isAdmin = typeof myRole !== 'undefined' && myRole === 'admin'
   host.innerHTML = '<div class="ch-seg">' +
     [['interne', 'Interne'], ['qualifie', 'Qualifié'], ['decouverte', 'Découverte']].map(([k, l]) => '<button data-m="' + k + '" class="' + (mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
-    (mode === 'interne' ? '<label class="ch-ck"><input type="checkbox" id="ch-sold"' + (withSold ? ' checked' : '') + '> <span class="ch-lg">Inclure les </span>vendus</label>' + (mmAllowed() ? '<label class="ch-ck"><input type="checkbox" id="ch-mm"' + (mmOn ? ' checked' : '') + '> <span class="ch-lg">Couche </span>MyMaps<span id="ch-mm-n">' + (MM ? ' (' + MM.length.toLocaleString('fr-FR') + ')' : '') + '</span></label>' + '<label class="ch-ck"><input type="checkbox" id="ch-cf"' + (cfOn ? ' checked' : '') + '> <span class="ch-lg">Titres </span>CF<span id="ch-cf-n">' + (CF ? ' (' + CF.length.toLocaleString('fr-FR') + ')' : '') + '</span></label>' : '') : '<span class="ch-hint"><span class="ch-lg">Aperçu de ce que voit le prospect</span><span class="ch-sm">Vue prospect</span></span>') +
+    (mode === 'interne' ? '<label class="ch-ck"><input type="checkbox" id="ch-sold"' + (withSold ? ' checked' : '') + '> <span class="ch-lg">Inclure les </span>vendus</label>' + (mmAllowed() ? '<label class="ch-ck"><input type="checkbox" id="ch-mm"' + (mmOn ? ' checked' : '') + '> <span class="ch-lg">Couche </span>MyMaps<span id="ch-mm-n">' + (MM ? ' (' + MM.length.toLocaleString('fr-FR') + ')' : '') + '</span></label>' + '<label class="ch-ck"><input type="checkbox" id="ch-gf"' + (gfOn ? ' checked' : '') + '> <span class="ch-lg">Actifs </span>Greenfield</label>' + '<label class="ch-ck"><input type="checkbox" id="ch-cf"' + (cfOn ? ' checked' : '') + '> <span class="ch-lg">Titres </span>CF<span id="ch-cf-n">' + (CF ? ' (' + CF.length.toLocaleString('fr-FR') + ')' : '') + '</span></label>' : '') : '<span class="ch-hint"><span class="ch-lg">Aperçu de ce que voit le prospect</span><span class="ch-sm">Vue prospect</span></span>') +
     '<span class="ch-sp"></span>' +
     '<button class="ch-btn" id="ch-links"><span class="ch-lg">Liens envoyés</span><span class="ch-sm">Liens</span><span id="ch-badge"></span></button>' +
     (isAdmin ? '<button class="ch-btn" id="ch-import">Importer les contours</button><input type="file" id="ch-file" accept=".json,.gz" hidden>' : '')
@@ -428,6 +430,11 @@ function header () {
   if (mmck) mmck.addEventListener('change', () => {
     mmOn = mmck.checked
     mmSync()
+  })
+  const gfck = document.getElementById('ch-gf')
+  if (gfck) gfck.addEventListener('change', () => {
+    gfOn = gfck.checked
+    api.setData(mode, dataFor(mode))
   })
   const cfck = document.getElementById('ch-cf')
   if (cfck) cfck.addEventListener('change', () => {

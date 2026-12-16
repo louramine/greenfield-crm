@@ -272,6 +272,31 @@ function cfLegendAdd () {
     return div
   }
   cfLegend.addTo(api.map)
+  cfLegPlace()
+  if (!cfLegObs && typeof ResizeObserver !== 'undefined') {
+    cfLegObs = new ResizeObserver(() => cfLegPlace())
+    cfLegObs.observe(api.map.getContainer())
+    document.querySelectorAll('.gfc-selbar, .gfc-bbar').forEach(el => cfLegObs.observe(el))
+  }
+}
+// La légende se place juste au-dessus de la barre « Créer un lien prospect » quand elles se chevauchent
+let cfLegObs = null
+function cfLegPlace () {
+  if (!cfLegend) return
+  const leg = cfLegend.getContainer()
+  if (!leg) return
+  leg.style.marginBottom = ''
+  const mr = api.map.getContainer().getBoundingClientRect()
+  const lr = leg.getBoundingClientRect()
+  let lift = 0
+  document.querySelectorAll('.gfc-selbar, .gfc-bbar').forEach(el => {
+    if (el.offsetParent === null) return
+    const r = el.getBoundingClientRect()
+    if (!r.height || r.top < mr.top + mr.height / 2) return
+    if (r.right <= lr.left || r.left >= lr.right) return
+    lift = Math.max(lift, lr.bottom - r.top + 8)
+  })
+  if (lift > 0) leg.style.marginBottom = (parseFloat(getComputedStyle(leg).marginBottom) + lift) + 'px'
 }
 function cfDraw () {
   if (!api) return

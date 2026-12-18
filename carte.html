@@ -73,6 +73,43 @@ body{background:#0e1f17}
 .pt-out{margin-top:6px}
 .pt-out{color:#1f7a4d}
 .pt-out{font-weight:600}
+.pt-sr{position:relative}
+.pt-sr{width:min(300px, calc(100vw - 90px))}
+.pt-sr input{width:100%}
+.pt-sr input{box-sizing:border-box}
+.pt-sr input{height:42px}
+.pt-sr input{padding:0 14px}
+.pt-sr input{border-radius:10px}
+.pt-sr input{border:1px solid rgba(126,224,164,.35)}
+.pt-sr input{background:#0a1410}
+.pt-sr input{color:#e8f2ea}
+.pt-sr input{font:14px 'Inter Tight','Inter',system-ui,sans-serif}
+.pt-sr input{box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.pt-sr input{outline:none}
+.pt-sr input::placeholder{color:#9cb3a3}
+.pt-sr input:focus{border-color:#7ee0a4}
+.pt-res{margin-top:6px}
+.pt-res{background:#fff}
+.pt-res{border-radius:10px}
+.pt-res{box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.pt-res{overflow:hidden}
+.pt-res{font:13px 'Inter Tight','Inter',system-ui,sans-serif}
+.pt-res button{display:block}
+.pt-res button{width:100%}
+.pt-res button{text-align:left}
+.pt-res button{border:0}
+.pt-res button{border-bottom:1px solid #eef4f0}
+.pt-res button{background:#fff}
+.pt-res button{padding:8px 12px}
+.pt-res button{cursor:pointer}
+.pt-res button{font:inherit}
+.pt-res button{color:#0a1410}
+.pt-res button:hover{background:#eef7f1}
+.pt-res button span{display:block}
+.pt-res button span{color:#4f6a5c}
+.pt-res button span{font-size:12px}
+.pt-vide{padding:10px 12px}
+.pt-vide{color:#4f6a5c}
 body.pt .gfc-side{display:none !important}
 body.pt .gfc-fbar{display:none !important}
 body.pt .gfc-selbar{display:none !important}
@@ -217,6 +254,82 @@ body.pt [data-v]{display:none !important}
       rows.map(r => '<div class="cf-r"><span>' + r[0] + '</span><b>' + esc(String(r[1])) + '</b></div>').join('') +
       '<a class="cf-gm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + d.lat + ',' + d.lng + '">Google Maps</a></div>'
   }
+  // Recherche par numéro de titre foncier : « 27226/D », « T 27226 D », « Réq. 1234 »…
+  function cleRecherche (txt) {
+    let t = String(txt).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
+    let type = ''
+    const m = t.match(/^(TITRE\s*FONCIER|TF|TITRE|T|REQUISITION|REQ|R)[\s.:°N-]*(?=\d)/)
+    if (m) {
+      type = m[1].charAt(0) === 'R' ? 'R' : 'T'
+      t = t.slice(m[0].length)
+    }
+    t = t.replace(/[\s.\-_\\]+/g, '/').replace(/\/+/g, '/').replace(/^\/|\/$/g, '')
+    const num = t.match(/^0*(\d+)(.*)$/)
+    if (!num) return null
+    return { type, corps: num[1] + num[2] }
+  }
+  function rechercheTF (map, CF, polys, montrerCouche) {
+    const ctl = L.control({ position: 'topleft' })
+    ctl.onAdd = () => {
+      const div = L.DomUtil.create('div', 'pt-sr')
+      div.innerHTML = '<input type="search" id="pt-q" placeholder="Rechercher un TF (ex. 27226/D)" autocomplete="off" enterkeyhint="search"><div class="pt-res" hidden></div>'
+      L.DomEvent.disableClickPropagation(div)
+      L.DomEvent.disableScrollPropagation(div)
+      return div
+    }
+    ctl.addTo(map)
+    const box = ctl.getContainer()
+    const inp = box.querySelector('#pt-q')
+    const res = box.querySelector('.pt-res')
+    const libTf = cle => (cle.charAt(0) === 'R' ? 'Réq. ' : 'TF ') + cle.slice(1)
+    let trouves = []
+    const aller = d => {
+      const poly = polys.get(d.cle)
+      if (!poly) return
+      montrerCouche()
+      res.hidden = true
+      inp.value = libTf(d.cle)
+      inp.blur()
+      map.fitBounds(poly.getBounds(), { maxZoom: 18, padding: [60, 60], animate: false })
+      poly.openPopup(poly.getBounds().getCenter())
+    }
+    const chercher = () => {
+      const k = cleRecherche(inp.value)
+      if (!k) {
+        res.hidden = true
+        trouves = []
+        return
+      }
+      const exacts = []
+      const debuts = []
+      CF.forEach(d => {
+        if (k.type && d.cle.charAt(0) !== k.type) return
+        const corps = d.cle.slice(1)
+        if (corps === k.corps) exacts.push(d)
+        else if (corps.startsWith(k.corps) && (k.corps.includes('/') || corps.charAt(k.corps.length) === '/' || /\d/.test(corps.charAt(k.corps.length)))) debuts.push(d)
+      })
+      trouves = exacts.concat(debuts.sort((a, b) => a.cle.length - b.cle.length || a.cle.localeCompare(b.cle))).slice(0, 8)
+      res.innerHTML = trouves.length
+        ? trouves.map((d, i) => '<button type="button" data-i="' + i + '"><b>' + esc(libTf(d.cle)) + '</b><span>' + CF_CAT[cfCat(d)].lib + (d.st > 0 ? ' · ' + num(d.st) + ' m²' : '') + '</span></button>').join('')
+        : '<div class="pt-vide">Aucun titre trouvé sur la carte.</div>'
+      res.hidden = false
+    }
+    inp.addEventListener('input', chercher)
+    inp.addEventListener('focus', () => { if (inp.value.trim()) chercher() })
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && trouves.length) {
+        e.preventDefault()
+        aller(trouves[0])
+      }
+      if (e.key === 'Escape') res.hidden = true
+    })
+    res.addEventListener('click', e => {
+      const b = e.target.closest('button[data-i]')
+      if (b) aller(trouves[Number(b.dataset.i)])
+    })
+    map.on('click', () => { res.hidden = true })
+  }
+
   async function coucheCF (api, s, nom) {
     let CF = []
     try {
@@ -232,15 +345,21 @@ body.pt [data-v]{display:none !important}
     const rd = L.canvas({ pane: 'cftitres', padding: 0.3 })
     const layer = L.layerGroup()
     const n = {}
+    const polys = new Map()
     CF.forEach(d => {
       if (!d.geom) return
       const cat = cfCat(d)
       n[cat] = (n[cat] ? n[cat] : 0) + 1
       const c = CF_CAT[cat].c
-      L.polygon(d.geom, { renderer: rd, color: c, weight: cat === 'nu' ? 2 : 1, dashArray: cat === 'ann' ? '4 4' : null, fillColor: c, fillOpacity: cat === 'nu' ? 0.35 : 0.15 })
+      const poly = L.polygon(d.geom, { renderer: rd, color: c, weight: cat === 'nu' ? 2 : 1, dashArray: cat === 'ann' ? '4 4' : null, fillColor: c, fillOpacity: cat === 'nu' ? 0.35 : 0.15 })
         .bindPopup(() => cfPopup(d), { maxWidth: 300, minWidth: 220 }).addTo(layer)
+      polys.set(d.cle, poly)
     })
     layer.addTo(map)
+    rechercheTF(map, CF, polys, () => {
+      const ck = document.getElementById('pt-cf')
+      if (ck && !ck.checked) ck.click()
+    })
     // Cadre sur la zone dense des titres (on écarte 10 % de chaque côté)
     const q = (arr, f) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))]
     const la = CF.map(d => d.lat).filter(Boolean).sort((a, b) => a - b)

@@ -67,6 +67,18 @@ body{background:#0e1f17}
 .cf-leg input{vertical-align:middle}
 .cf-leg input{margin:0 4px 0 0}
 .cf-cats{margin-top:4px}
+.pt-h{font-weight:700}
+.pt-h{margin-bottom:4px}
+.pt-out{display:block}
+.pt-out{margin-top:6px}
+.pt-out{color:#1f7a4d}
+.pt-out{font-weight:600}
+body.pt .gfc-side{display:none !important}
+body.pt .gfc-fbar{display:none !important}
+body.pt .gfc-selbar{display:none !important}
+body.pt .gfc-bbar{display:none !important}
+body.pt .gfc-sh{display:none !important}
+body.pt [data-v]{display:none !important}
 .cf-cats{padding-top:4px}
 .cf-cats{border-top:1px solid #e6efe9}
 .cf-pop{font:13px 'Inter Tight','Inter',system-ui,sans-serif}
@@ -167,22 +179,23 @@ body{background:#0e1f17}
         deconnexion() })
       return
     }
-    const terrains = d.terrains.map(t => Object.assign({ key: t.id }, t))
+    // Vue partenaire : carte seule avec la couche Titres CF, sans les terrains Greenfield
     app.innerHTML = ''
+    document.body.classList.add('pt')
     const api = GFCarte.mount(app, {
-      mode: 'qualifie', terrains, brand: true,
-      sub: 'Espace partenaire' + (d.nom ? ' de ' + d.nom : '') + '. Terrains disponibles chez Greenfield, mis à jour en continu. Cochez des terrains pour faire votre fiche PDF.',
+      mode: 'qualifie', terrains: [], brand: true,
+      sub: 'Espace partenaire' + (d.nom ? ' de ' + d.nom : '') + '.',
       logo: '/teaser/logo-pied-sombre.png',
-      printLogo: location.origin + '/teaser/logo-pied-clair.png',
       storeKey: 'gf-sel-partenaire',
-      printSub: d.nom ? 'Préparé pour ' + d.nom : '',
-      sheet: 'half',
-      actions: [{ label: 'Se déconnecter', short: 'Sortir', cls: 'gfc-b2', always: true, onClick: () => deconnexion() }]
+      sheet: 'peek',
+      actions: []
     })
-    coucheCF(api, terrains, s)
+    const vMap = app.querySelector('[data-v="map"]')
+    if (vMap) vMap.click()
+    coucheCF(api, s, d.nom)
   }
 
-  // Couche Titres CF du partenaire : titres de la base CF hors terrains Greenfield, avec cases Greenfield et Titres CF
+  // Couche Titres CF du partenaire : titres de la base CF hors terrains Greenfield
   const CF_CAT = {
     nu: { lib: 'Terrain nu probable', c: '#f2b134' },
     autre: { lib: 'Autre bien', c: '#4f8fd6' },
@@ -204,13 +217,16 @@ body{background:#0e1f17}
       rows.map(r => '<div class="cf-r"><span>' + r[0] + '</span><b>' + esc(String(r[1])) + '</b></div>').join('') +
       '<a class="cf-gm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + d.lat + ',' + d.lng + '">Google Maps</a></div>'
   }
-  async function coucheCF (api, terrains, s) {
+  async function coucheCF (api, s, nom) {
     let CF = []
     try {
       const r = await fetch(SUPA_URL + '/rest/v1/rpc/cf_titres_partenaire', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: '{}' })
       if (r.ok) CF = await r.json()
     } catch (e) { /* carte sans la couche */ }
-    if (!CF.length) return
+    if (!CF.length) {
+      message('La carte ne peut pas être chargée pour le moment. Réessayez dans quelques instants.')
+      return
+    }
     const map = api.map
     map.createPane('cftitres').style.zIndex = 385
     const rd = L.canvas({ pane: 'cftitres', padding: 0.3 })
@@ -225,19 +241,28 @@ body{background:#0e1f17}
         .bindPopup(() => cfPopup(d), { maxWidth: 300, minWidth: 220 }).addTo(layer)
     })
     layer.addTo(map)
+    // Cadre sur la zone dense des titres (on écarte 10 % de chaque côté)
+    const q = (arr, f) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))]
+    const la = CF.map(d => d.lat).filter(Boolean).sort((a, b) => a - b)
+    const ln = CF.map(d => d.lng).filter(Boolean).sort((a, b) => a - b)
+    if (la.length) map.fitBounds([[q(la, 0.1), q(ln, 0.1)], [q(la, 0.9), q(ln, 0.9)]], { padding: [30, 30], animate: false })
     const leg = L.control({ position: 'bottomleft' })
     leg.onAdd = () => {
       const div = L.DomUtil.create('div', 'cf-leg')
-      div.innerHTML = '<label><input type="checkbox" id="pt-gf" checked> Greenfield (' + terrains.length + ')</label>' +
+      div.innerHTML = '<div class="pt-h">Espace partenaire' + (nom ? ' · ' + esc(nom) : '') + '</div>' +
         '<label><input type="checkbox" id="pt-cf" checked> Titres CF (' + CF.length.toLocaleString('fr-FR') + ')</label>' +
-        '<div class="cf-cats">' + Object.keys(CF_CAT).map(c => '<div><span class="cf-dot" style="background:' + CF_CAT[c].c + '"></span> ' + CF_CAT[c].lib + ' (' + (n[c] ? n[c] : 0).toLocaleString('fr-FR') + ')</div>').join('') + '</div>'
+        '<div class="cf-cats">' + Object.keys(CF_CAT).map(c => '<div><span class="cf-dot" style="background:' + CF_CAT[c].c + '"></span> ' + CF_CAT[c].lib + ' (' + (n[c] ? n[c] : 0).toLocaleString('fr-FR') + ')</div>').join('') + '</div>' +
+        '<a href="#" class="pt-out">Se déconnecter</a>'
       L.DomEvent.disableClickPropagation(div)
       L.DomEvent.disableScrollPropagation(div)
       return div
     }
     leg.addTo(map)
     const div = leg.getContainer()
-    div.querySelector('#pt-gf').addEventListener('change', e => api.setData('qualifie', e.target.checked ? terrains : []))
+    div.querySelector('.pt-out').addEventListener('click', e => {
+      e.preventDefault()
+      deconnexion()
+    })
     div.querySelector('#pt-cf').addEventListener('change', e => {
       if (e.target.checked) layer.addTo(map)
       else map.removeLayer(layer)

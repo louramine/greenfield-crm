@@ -81,3 +81,20 @@ end;
 $$;
 revoke all on function public.carte_partenaire() from public, anon;
 grant execute on function public.carte_partenaire() to authenticated;
+
+-- 5. Couche Titres CF pour le partenaire (demande du 18/12/2026)
+-- Mêmes titres que la couche de l'équipe, hors titres masqués et hors titres
+-- des terrains du CRM : le partenaire ne peut pas retrouver le TF d'un terrain Greenfield.
+create or replace function public.cf_titres_partenaire() returns jsonb
+language sql stable security definer set search_path = public as $$
+  with crm as (
+    select distinct k.cle from public.terrains t, unnest(array_append(public.tf_cles(t.tf), t.ref)) as k(cle)
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('cle', t.cle, 'st', t.surface_titre, 'cons', t.consistance, 'copro', t.copropriete, 'lots', t.nb_lots, 'ann', t.annule, 'depot', t.dernier_depot, 'sp', c.surface_plan, 'zone', c.zone, 'lat', c.lat, 'lng', c.lng, 'geom', c.geom) order by t.cle), '[]'::jsonb)
+    from public.cf_titres t join public.terrain_contours c on c.cle = t.cle
+   where (public.est_partenaire() or public.mon_role() in ('admin', 'associe'))
+     and not t.masque
+     and t.cle not in (select cle from crm where cle is not null)
+$$;
+revoke all on function public.cf_titres_partenaire() from public, anon;
+grant execute on function public.cf_titres_partenaire() to authenticated;

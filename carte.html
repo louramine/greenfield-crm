@@ -52,7 +52,7 @@ body{background:#0e1f17}
 </style>
 </head>
 <body>
-<div id="app"><div class="msg"><img class="lg" src="/teaser/logo-contact.png" alt="Greenfield, exigez plus"><p>Chargement de la sélection…</p></div></div>
+<div id="app"><div class="msg"><img class="lg" src="/teaser/logo-contact.png" alt="Greenfield, exigez plus"><p>Chargement…</p></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="/carte.js"></script>
 <script>
@@ -80,7 +80,68 @@ body{background:#0e1f17}
     return r.json()
   }
 
+  // ─── Espace partenaire (/partenaire) : carte Qualifié en lecture seule, avec la session du CRM ───
+  function session () {
+    try { return JSON.parse(localStorage.getItem('gf-session') || 'null') } catch (e) { return null }
+  }
+  async function sessionValide () {
+    const s = session()
+    if (!s || !s.access_token) return null
+    if (s.expires_at && s.expires_at > Date.now() + 60000) return s
+    if (!s.refresh_token) return null
+    try {
+      const r = await fetch(SUPA_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SUPA_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.refresh_token }) })
+      if (!r.ok) return null
+      const d = await r.json()
+      const ns = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in ? d.expires_in : 3600) * 1000 }
+      localStorage.setItem('gf-session', JSON.stringify(ns))
+      return ns
+    } catch (e) { return null }
+  }
+  async function deconnexion () {
+    const s = session()
+    if (s && s.access_token) {
+      try { await fetch(SUPA_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token } }) } catch (e) { /* session locale effacée quand même */ }
+    }
+    try { localStorage.removeItem('gf-session') } catch (e) { /* rien */ }
+    location.replace('/')
+  }
+  async function startPartenaire () {
+    document.title = 'Greenfield Atlas, espace partenaire'
+    const s = await sessionValide()
+    if (!s) return location.replace('/')
+    let d
+    try {
+      const r = await fetch(SUPA_URL + '/rest/v1/rpc/carte_partenaire', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: '{}' })
+      if (r.status === 401) return deconnexion()
+      if (!r.ok) throw new Error('HTTP ' + r.status)
+      d = await r.json()
+    } catch (e) {
+      return message('La carte ne peut pas être chargée pour le moment. Réessayez dans quelques instants.')
+    }
+    if (!d.ok) {
+      message('Ce compte n’a pas accès à l’espace partenaire. Contactez votre interlocuteur Greenfield.')
+      app.querySelector('.msg').insertAdjacentHTML('beforeend', '<p><a href="#" id="pt-out" style="color:#7ee0a4">Se déconnecter</a></p>')
+      app.querySelector('#pt-out').addEventListener('click', e => { e.preventDefault()
+        deconnexion() })
+      return
+    }
+    const terrains = d.terrains.map(t => Object.assign({ key: t.id }, t))
+    app.innerHTML = ''
+    GFCarte.mount(app, {
+      mode: 'qualifie', terrains, brand: true,
+      sub: 'Espace partenaire' + (d.nom ? ' de ' + d.nom : '') + '. Terrains disponibles chez Greenfield, mis à jour en continu. Cochez des terrains pour faire votre fiche PDF.',
+      logo: '/teaser/logo-pied-sombre.png',
+      printLogo: location.origin + '/teaser/logo-pied-clair.png',
+      storeKey: 'gf-sel-partenaire',
+      printSub: d.nom ? 'Préparé pour ' + d.nom : '',
+      sheet: 'half',
+      actions: [{ label: 'Se déconnecter', short: 'Sortir', cls: 'gfc-b2', always: true, onClick: () => deconnexion() }]
+    })
+  }
+
   async function start () {
+    if (parts[0] === 'partenaire') return startPartenaire()
     if (!token) return message(RAISONS.introuvable)
     let d
     try {

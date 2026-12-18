@@ -8,6 +8,10 @@
       "destination": "/carte.html"
     },
     {
+      "source": "/partenaire",
+      "destination": "/carte.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

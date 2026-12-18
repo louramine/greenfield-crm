@@ -1446,7 +1446,7 @@ body:not(.role-admin) .admin-only{display:none !important}
     </div>
     <div class="form-grid">
       <div class="form-group"><label class="form-label">Rôle</label>
-        <select class="form-select" id="m-role"><option value="sourceur">Sourceur (vue basique)</option><option value="associe">Associé (accès complet)</option><option value="admin">Admin (gère l'équipe)</option></select></div>
+        <select class="form-select" id="m-role"><option value="sourceur">Sourceur (vue basique)</option><option value="associe">Associé (accès complet)</option><option value="admin">Admin (gère l'équipe)</option><option value="partenaire">Partenaire (carte Atlas en lecture seule)</option></select></div>
       <div class="form-group"><label class="form-label">Spécialité</label><input class="form-input" id="m-specialite" placeholder="Sourcing foncier"></div>
     </div>
     <div class="form-group"><label class="form-label">Zones</label><input class="form-input" id="m-zones" placeholder="Casablanca Sud, Bouskoura"></div>
@@ -2827,7 +2827,7 @@ function addNewDealTask() {
 let equipeAvailable = false;
 let myRole = 'admin';
 let myEmail = '';
-const ROLE_LABELS = { admin: 'Admin', associe: 'Associé', sourceur: 'Sourceur' };
+const ROLE_LABELS = { admin: 'Admin', associe: 'Associé', sourceur: 'Sourceur', partenaire: 'Partenaire' };
 const MEMBER_COLORS = ['#7ee0a4','#60a5fa','#f97316','#c084fc','#f43f5e','#eab308','#14b8a6'];
 const isAdmin = () => myRole === 'admin';
 
@@ -2851,7 +2851,7 @@ function renderEquipe() {
     const admin = isAdmin() ? `<div style="display:flex;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #e2ece7;align-items:center">
         <button class="btn btn-ghost btn-sm" style="flex:1;color:#0a1410;border-color:#cfe0d6" onclick="this.hidden=true;this.nextElementSibling.hidden=false">Gérer l'accès</button>
         <select class="form-select" hidden style="flex:1;padding:6px 8px;font-size:12px" onchange="changeMembreRole(${m.id}, this.value)">
-          ${['admin','associe','sourceur'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${ROLE_LABELS[r]}</option>`).join('')}
+          ${['admin','associe','sourceur','partenaire'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${ROLE_LABELS[r]}</option>`).join('')}
         </select>
         <button class="btn btn-ghost btn-sm" style="color:#c0392b;border-color:#fad7d0" onclick="deleteMembre(${m.id})">Retirer</button></div>` : '';
     return `<div style="background:rgba(255,255,255,0.97);border-radius:18px;padding:24px;box-shadow:0 4px 24px rgba(14,31,23,0.10);position:relative;overflow:hidden;${m.actif === false ? 'opacity:.55' : ''}">
@@ -4335,6 +4335,8 @@ async function gfStart() {
     typeof loadDemandes === 'function' ? loadDemandes() : null,
   ]);
   applyRole();
+  // Un partenaire n'a accès qu'à la carte Atlas en lecture seule
+  if (myRole === 'partenaire') { location.replace('/partenaire'); return; }
   renderPage(currentPage);
   setInterval(gfRefresh, 45 * 60 * 1000);
 }

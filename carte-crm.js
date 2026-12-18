@@ -258,7 +258,37 @@ function cfPopup (d) {
     '<b class="mm-n">TF ' + esc(cfTf(d.cle)) + '</b>' +
     (d.adr ? '<p dir="rtl">' + esc(d.adr) + '</p>' : '') +
     rows.map(r => '<div class="mm-r"><span>' + r[0] + '</span><b>' + esc(String(r[1])) + '</b></div>').join('') +
-    '<div class="mm-a"><a class="mm-b2" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + d.lat + ',' + d.lng + '">Google Maps</a></div></div>'
+    '<div class="mm-a"><a class="mm-b2" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + d.lat + ',' + d.lng + '">Google Maps</a>' +
+    '<button type="button" class="mm-b3" data-cf-del="' + esc(d.cle) + '">Retirer de la carte</button></div></div>'
+}
+// Retire un titre de la couche Titres CF (marqué masqué en base, réaffichable par un admin)
+function cfRetirer (cle) {
+  const d = CF ? CF.find(x => x.cle === cle) : null
+  if (!d) return
+  api.modal('<h3>Retirer ce titre de la carte ?</h3><p class="lk-m">Le titre TF ' + esc(cfTf(cle)) + ' disparaîtra de la couche Titres CF pour toute l\'équipe. Il reste dans la base et un admin peut le réafficher.</p>' +
+    '<div class="gfc-acts"><button class="gfc-btn gfc-b3" data-m="close">Annuler</button><button class="gfc-btn gfc-b4" id="cf-del-go">Retirer</button></div>', (box, close) => {
+    box.querySelector('#cf-del-go').addEventListener('click', async () => {
+      try {
+        const r = await fetch(SUPA_URL + '/rest/v1/rpc/cf_titre_masquer', { method: 'POST', headers: H(), body: JSON.stringify({ p_cle: cle }) })
+        const res = r.ok ? await r.json() : { ok: false, raison: (await r.text()).slice(0, 120) }
+        if (!res.ok) {
+          showNotif('Retrait impossible : ' + res.raison, true)
+          return
+        }
+        CF = CF.filter(x => x.cle !== cle)
+        api.map.closePopup()
+        if (cfLegend) { cfLegend.remove()
+          cfLegend = null }
+        cfDraw()
+        cfLabel()
+        if (typeof close === 'function') close()
+        else box.querySelector('[data-m="close"]').click()
+        showNotif('Titre TF ' + cfTf(cle) + ' retiré de la carte.')
+      } catch (e) {
+        showNotif('Retrait impossible : ' + e.message, true)
+      }
+    })
+  })
 }
 function cfLegendAdd () {
   if (cfLegend) return
@@ -311,6 +341,10 @@ function cfDraw () {
     const c = CF_CAT[cat].c
     const poly = L.polygon(d.geom, { renderer: rd, color: c, weight: cat === 'nu' ? 2 : 1, dashArray: cat === 'ann' ? '4 4' : null, fillColor: c, fillOpacity: cat === 'nu' ? 0.35 : 0.15 })
     poly.bindPopup(() => cfPopup(d), { maxWidth: 300, minWidth: 230 })
+    poly.on('popupopen', e => {
+      const b = e.popup.getElement() ? e.popup.getElement().querySelector('[data-cf-del]') : null
+      if (b) b.addEventListener('click', () => cfRetirer(d.cle))
+    })
     cfLayer.addLayer(poly)
   })
   cfLayer.addTo(api.map)
@@ -430,7 +464,7 @@ function mmStyle () {
     '.mm-k{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#6b7f73;margin-bottom:3px}.mm-n{display:block;font-size:15px}' +
     '.mm-pop p{margin:5px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}.mm-r{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.mm-r span{color:#4f6a5c}' +
     '.mm-a{display:flex;gap:8px;margin-top:10px}.mm-a>*{flex:1;text-align:center;border-radius:999px;padding:8px 10px;font-weight:600;font-size:12.5px;font-family:inherit;cursor:pointer;text-decoration:none}' +
-    '.mm-b1{background:#0a1410;color:#7ee0a4;border:0}.mm-b2{background:#e6f2ea;color:#0a1410 !important;border:0}'
+    '.mm-b3{background:#fbe9e7;color:#b3261e;border:0}.mm-b1{background:#0a1410;color:#7ee0a4;border:0}.mm-b2{background:#e6f2ea;color:#0a1410 !important;border:0}'
   document.head.appendChild(st)
 }
 mmStyle()
